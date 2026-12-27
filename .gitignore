@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets - never commit your ENTSO-E token
+.env
+
+# Raw downloaded data is re-created by `python main.py` (keeps the repo small and
+# respects the data providers' terms). Processed daily KPI and results are committed.
+data/raw/*
+!data/raw/.gitkeep
+data/processed/hourly_prices_AT.parquet
+
+# Demo runs on synthetic data
+demo_output/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
