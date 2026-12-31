@@ -2,38 +2,38 @@
   "model": "ensemble",
   "mae_by_horizon": {
     "ensemble": {
-      "days 1-7": 30.7,
-      "days 8-14": 35.95,
-      "days 15-21": 31.77,
-      "days 22-31": 34.47
+      "days 1-7": 33.29,
+      "days 8-14": 36.74,
+      "days 15-21": 31.87,
+      "days 22-31": 34.52
     },
     "seasonal_naive_7": {
-      "days 1-7": 41.13,
+      "days 1-7": 43.05,
       "days 8-14": 43.64,
-      "days 15-21": 41.97,
-      "days 22-31": 44.65
+      "days 15-21": 41.68,
+      "days 22-31": 45.23
     }
   },
   "perfect_knowledge": {
     "january": {
       "baseline": 22.79,
-      "our_model": 16.26,
-      "perfect_level_our_pattern": 15.31,
+      "our_model": 16.19,
+      "perfect_level_our_pattern": 15.25,
       "perfect_level_flat": 16.27,
       "max_gain_from_perfect_level_pct": 5.8
     },
     "all": {
-      "baseline": 42.85,
-      "our_model": 33.27,
-      "perfect_level_our_pattern": 27.78,
-      "perfect_level_flat": 27.68,
-      "max_gain_from_perfect_level_pct": 16.8
+      "baseline": 43.39,
+      "our_model": 34.07,
+      "perfect_level_our_pattern": 28.48,
+      "perfect_level_flat": 28.56,
+      "max_gain_from_perfect_level_pct": 16.4
     }
   },
   "interval_coverage": {
     "target": 0.8,
     "all": 0.7917547568710359,
-    "january": 0.8571428571428571
+    "january": 0.8617511520737328
   },
   "january_monthly_level": {
     "Jan 2020": {
@@ -63,17 +63,17 @@
     },
     "Jan 2025": {
       "actual": 53.4,
-      "predicted": 42.5,
-      "error_pct": -20.4
+      "predicted": 41.6,
+      "error_pct": -22.1
     },
     "Jan 2026": {
       "actual": 54.3,
-      "predicted": 31.8,
-      "error_pct": -41.4
+      "predicted": 33.1,
+      "error_pct": -39.1
     }
   },
   "january_monthly_level_abs_error_pct": {
-    "our_model": 19.106945439342926,
+    "our_model": 19.02265494718853,
     "baseline": 23.071718172139732
   }
 }

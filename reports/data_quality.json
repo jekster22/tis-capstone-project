@@ -1,14 +1,14 @@
 {
-  "n_raw_values": 104092,
+  "n_raw_values": 105244,
   "n_duplicates_removed": 0,
   "n_non_finite_removed": 0,
-  "n_negative_prices": 2054,
+  "n_negative_prices": 2043,
   "min_price": -500.0,
-  "max_price": 1965.86,
+  "max_price": 1000.99,
   "first_day": "2018-10-01",
-  "last_day": "2026-12-19",
-  "n_days": 3002,
-  "n_valid_days": 3002,
-  "n_invalid_days": 0,
-  "n_hourly_values": 72049
+  "last_day": "2027-01-01",
+  "n_days": 3015,
+  "n_valid_days": 3014,
+  "n_invalid_days": 1,
+  "n_hourly_values": 72337
 }

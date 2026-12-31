@@ -94,6 +94,33 @@ def _fetch_entsoe(start: pd.Timestamp, end: pd.Timestamp, api_key: str) -> pd.Se
     return _to_clean_series(prices)
 
 
+def _quarter_chunks(start: pd.Timestamp, end: pd.Timestamp) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """Split [start, end) into calendar quarters: a full year of 15-minute prices in one
+    request can time out on the Energy-Charts server (HTTP 504)."""
+    edges = [start]
+    q = start.normalize().replace(day=1)
+    while True:
+        q = (q + pd.offsets.QuarterBegin(startingMonth=1)).normalize()
+        q = pd.Timestamp(q.date(), tz=config.TIMEZONE)
+        if q >= end:
+            break
+        edges.append(q)
+    edges.append(end)
+    return [(a, b) for a, b in zip(edges[:-1], edges[1:]) if a < b]
+
+
+def _fetch_energy_charts_chunked(start: pd.Timestamp, end: pd.Timestamp) -> pd.Series:
+    parts = []
+    for i, (a, b) in enumerate(_quarter_chunks(start, end)):
+        if i > 0:
+            time.sleep(ENERGY_CHARTS_PAUSE_S)  # respect the free API's rate limit
+        log.info("  Energy-Charts request %s -> %s", a.date(), b.date())
+        part = _fetch_energy_charts(a, b)
+        if not part.empty:
+            parts.append(part)
+    return _to_clean_series(pd.concat(parts)) if parts else pd.Series(dtype="float64")
+
+
 def _fetch_energy_charts(start: pd.Timestamp, end: pd.Timestamp, max_retries: int = 6) -> pd.Series:
     params = {
         "bzn": config.BIDDING_ZONE,
@@ -101,11 +128,23 @@ def _fetch_energy_charts(start: pd.Timestamp, end: pd.Timestamp, max_retries: in
         "end": (end - pd.Timedelta(days=1)).strftime("%Y-%m-%d"),  # API end date is inclusive
     }
     for attempt in range(1, max_retries + 1):
-        response = requests.get(ENERGY_CHARTS_URL, params=params, timeout=120)
+        try:
+            response = requests.get(ENERGY_CHARTS_URL, params=params, timeout=120)
+        except requests.exceptions.RequestException as exc:  # timeouts, connection resets
+            if attempt == max_retries:
+                raise
+            log.info("Energy-Charts request failed (%s), retrying in 40 s", type(exc).__name__)
+            time.sleep(40)
+            continue
         if response.status_code == 429:
             wait = int(response.headers.get("Retry-After", 60))
             log.info("Energy-Charts rate limit reached, waiting %s s (attempt %s)", wait, attempt)
             time.sleep(wait)
+            continue
+        if response.status_code in (500, 502, 503, 504) and attempt < max_retries:
+            log.info("Energy-Charts server error %s, retrying in 40 s (attempt %s/%s)",
+                     response.status_code, attempt, max_retries)
+            time.sleep(40)
             continue
         if response.status_code == 404:
             log.warning("Energy-Charts has no data for %s - %s", params["start"], params["end"])
@@ -119,7 +158,7 @@ def _fetch_energy_charts(start: pd.Timestamp, end: pd.Timestamp, max_retries: in
         series = pd.Series(payload["price"], index=timestamps)
         series = series[(series.index >= start) & (series.index < end)]
         return _to_clean_series(series)
-    raise RuntimeError("Energy-Charts API kept rate-limiting the request; try again later.")
+    raise RuntimeError("Energy-Charts API kept failing (rate limit or server errors); try again in a few minutes.")
 
 
 def _read_csv(csv_path: Path) -> pd.Series:
@@ -177,6 +216,13 @@ def download_prices(
         cache_dir.mkdir(parents=True, exist_ok=True)
         parts = []
         requested_before = False
+        # Prices downloaded in an earlier run (data/raw) - lets us fetch only the missing days
+        previous = None
+        if use_cache and paths.raw_prices.exists():
+            try:
+                previous = pd.read_parquet(paths.raw_prices)["price_eur_mwh"]
+            except Exception:  # pragma: no cover - a broken file is simply ignored
+                previous = None
         for year, chunk_start, chunk_end in _year_chunks(start, end):
             cache_file = cache_dir / f"{year}.parquet"
             if use_cache and year < now_local.year and cache_file.exists():
@@ -186,13 +232,36 @@ def download_prices(
                     log.info("Loading cached %s prices for %s", source, year)
                     parts.append(cached)
                     continue
+            if (
+                source == "energy-charts" and use_cache and previous is not None and not previous.empty
+                and previous.index.min() <= chunk_start.tz_convert("UTC")
+                and previous.index.max() >= chunk_start.tz_convert("UTC") + pd.Timedelta(days=7)
+            ):
+                # Incremental update: keep what we already have, fetch only the last days.
+                known = previous[(previous.index >= chunk_start.tz_convert("UTC")) & (previous.index < chunk_end.tz_convert("UTC"))]
+                fetch_from = (known.index.max().tz_convert(config.TIMEZONE).normalize() - pd.Timedelta(days=2))
+                fetch_from = pd.Timestamp(fetch_from.date(), tz=config.TIMEZONE)
+                if fetch_from < chunk_end:
+                    log.info("Updating %s prices for %s: keeping data up to %s, downloading %s -> %s",
+                             source, year, known.index.max().tz_convert(config.TIMEZONE).date(),
+                             fetch_from.date(), chunk_end.date())
+                    if requested_before:
+                        time.sleep(ENERGY_CHARTS_PAUSE_S)
+                    new_part = _fetch_energy_charts_chunked(fetch_from, chunk_end)
+                    requested_before = True
+                    part = _to_clean_series(pd.concat([known, new_part])) if not new_part.empty else known
+                else:
+                    part = known
+                part.to_frame().to_parquet(cache_file)
+                parts.append(part)
+                continue
             log.info("Downloading %s prices for %s (%s -> %s)", source, year, chunk_start.date(), chunk_end.date())
             if source == "entsoe":
                 part = _fetch_entsoe(chunk_start, chunk_end, api_key)
             else:
                 if requested_before:  # respect the free API's rate limit
                     time.sleep(ENERGY_CHARTS_PAUSE_S)
-                part = _fetch_energy_charts(chunk_start, chunk_end)
+                part = _fetch_energy_charts_chunked(chunk_start, chunk_end)
                 requested_before = True
             if not part.empty:
                 part.to_frame().to_parquet(cache_file)
